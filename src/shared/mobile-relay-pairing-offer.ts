@@ -67,6 +67,14 @@ export function createPairingOfferSchema(now: () => number = () => Date.now()) {
     e2eeFraming: z.literal(2)
   })
 
+  // Why no credentials here: the offer carries only *how to reach* the relay (its SSH address
+  // and exposed port). The client's own ~/.ssh keys + agent authenticate the tunnel — a
+  // private key must never travel inside a copy-pasted pairing link.
+  const sshTunnelSchema = z.object({
+    sshTarget: z.string().min(1),
+    remotePort: z.number().int().min(1).max(65535)
+  })
+
   return z
     .object({
       v: z.literal(PAIRING_OFFER_VERSION),
@@ -77,7 +85,8 @@ export function createPairingOfferSchema(now: () => number = () => Date.now()) {
       publicKeyB64: z.string().min(1).max(PAIRING_PUBLIC_KEY_MAX_CHARACTERS),
       pairedDeviceId: z.string().min(1).max(128).optional(),
       scope: PairingScopeSchema.optional(),
-      relay: relaySchema.optional()
+      relay: relaySchema.optional(),
+      sshTunnel: sshTunnelSchema.optional()
     })
     .superRefine((offer, ctx) => {
       if (offer.relay && offer.scope === 'runtime') {
@@ -97,6 +106,36 @@ export function createPairingOfferSchema(now: () => number = () => Date.now()) {
           path: ['publicKeyB64'],
           message: 'Relay offers require a canonical 32-byte public key'
         })
+      }
+      if (offer.relay && offer.sshTunnel) {
+        // Why: one link cannot route through both the cloud relay and an SSH tunnel.
+        ctx.addIssue({
+          code: 'custom',
+          path: ['sshTunnel'],
+          message: 'sshTunnel is mutually exclusive with relay'
+        })
+      }
+      if (offer.sshTunnel) {
+        // Why: an SSH-tunneled host is exposed on the relay's loopback, so the embedded
+        // endpoint must be loopback — the client dials it through the tunnel, never directly.
+        try {
+          const endpoint = new URL(offer.endpoint)
+          const hostname = endpoint.hostname.toLowerCase().replace(/^\[|\]$/g, '')
+          const isLoopback =
+            hostname === 'localhost' ||
+            hostname === '::1' ||
+            hostname.startsWith('127.') ||
+            hostname.endsWith('.localhost')
+          if (!isLoopback) {
+            ctx.addIssue({
+              code: 'custom',
+              path: ['endpoint'],
+              message: 'sshTunnel offers require a loopback endpoint'
+            })
+          }
+        } catch {
+          ctx.addIssue({ code: 'custom', path: ['endpoint'], message: 'Invalid endpoint' })
+        }
       }
     })
 }

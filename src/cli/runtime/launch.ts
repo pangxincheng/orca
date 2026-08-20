@@ -83,6 +83,10 @@ export function serveOrcaApp(
     mobilePairing?: boolean
     recipeJson?: boolean
     projectRoot?: string | null
+    exposeSsh?: string | null
+    exposeSshPort?: string | null
+    exposeSshKey?: string | null
+    exposeSshAcceptNew?: boolean
   } = {}
 ): Promise<number> {
   const executable = resolveForegroundOrcaExecutable()
@@ -114,6 +118,18 @@ export function serveOrcaApp(
       )
     }
     childArgs.push('--serve-recipe-json', '--serve-project-root', args.projectRoot)
+  }
+  if (args.exposeSsh) {
+    childArgs.push('--serve-expose-ssh', args.exposeSsh)
+    if (args.exposeSshPort) {
+      childArgs.push('--serve-expose-ssh-port', args.exposeSshPort)
+    }
+    if (args.exposeSshKey) {
+      childArgs.push('--serve-expose-ssh-key', args.exposeSshKey)
+    }
+    if (args.exposeSshAcceptNew) {
+      childArgs.push('--serve-expose-ssh-accept-new')
+    }
   }
 
   const handoffPath =

@@ -67,6 +67,24 @@ export type MobileApi = {
         deviceId: string
       }
   >
+  getSshTunnelPairingUrl: (args: {
+    sshTarget: string
+    remotePort?: number
+    hostKeyPolicy?: 'strict' | 'accept-new'
+    rotate?: boolean
+  }) => Promise<
+    | {
+        available: false
+        reason?: 'invalid_ssh_tunnel' | 'websocket_not_ready' | 'ssh_expose_failed'
+        guidance?: string
+      }
+    | {
+        available: true
+        pairingUrl: string
+        endpoint: string
+        deviceId: string
+      }
+  >
   listDevices: () => Promise<{
     devices: {
       deviceId: string

@@ -1,8 +1,10 @@
 import {
   addEnvironmentFromPairingCode,
+  removeEnvironment,
   RuntimeEnvironmentStoreError
 } from '../../shared/runtime-environment-store'
 import { parseHostAccessLink } from '../../shared/remote-pairing-address'
+import { rewriteEndpointToLoopback } from '../../shared/runtime-environment-tunnel-endpoint'
 import {
   verifyRemotePairingRuntimeStatus,
   type VerifyAndAddRuntimeEnvironmentResult
@@ -10,7 +12,9 @@ import {
 import { RemoteRuntimeClientError } from '../../shared/remote-runtime-client-error'
 import { sendRemoteRuntimeRequest } from '../../shared/remote-runtime-client'
 import { redactRuntimeEnvironment } from '../../shared/runtime-environments'
+import type { PairingOffer } from '../../shared/pairing'
 import type { RuntimeStatus } from '../../shared/runtime-types'
+import { runtimeEnvironmentSshTunnelManager } from '../ssh/runtime-environment-ssh-tunnel'
 
 type VerifyAndAddRuntimeEnvironmentArgs = {
   name: string
@@ -26,7 +30,8 @@ export async function verifyAndAddRuntimeEnvironmentFromPairingCode(
   if (!parsed.ok) {
     return { ok: false, kind: 'access-link-invalid', message: parsed.message }
   }
-  if (parsed.value.endpointKind === 'loopback' && !args.allowLoopback) {
+  const sshTunnel = parsed.value.pairing.sshTunnel
+  if (parsed.value.endpointKind === 'loopback' && !args.allowLoopback && !sshTunnel) {
     return {
       ok: false,
       kind: 'host-unreachable',
@@ -34,36 +39,17 @@ export async function verifyAndAddRuntimeEnvironmentFromPairingCode(
     }
   }
 
-  let runtimeStatus: RuntimeStatus
-  try {
-    const response = await sendRemoteRuntimeRequest<RuntimeStatus>(
-      parsed.value.pairing,
-      'status.get',
-      undefined,
-      15_000
-    )
-    if (!response.ok) {
-      return {
-        ok: false,
-        kind: 'connection-interrupted',
-        message: response.error.message
-      }
-    }
-    const statusVerification = verifyRemotePairingRuntimeStatus(response.result)
-    if (!statusVerification.ok) {
-      return statusVerification
-    }
-    runtimeStatus = statusVerification.runtimeStatus
-  } catch (error) {
-    return classifyPairingVerificationError(error, parsed.value.displayEndpoint)
-  }
-
-  const usesSshTunnel = parsed.value.endpointKind === 'loopback' && args.allowLoopback === true
+  const usesSshTunnel =
+    sshTunnel !== undefined ||
+    (parsed.value.endpointKind === 'loopback' && args.allowLoopback === true)
   let environment: ReturnType<typeof addEnvironmentFromPairingCode>
   try {
     environment = addEnvironmentFromPairingCode(userDataPath, {
       ...args,
-      ...(usesSshTunnel ? { connectionDependency: 'ssh-tunnel' as const } : {})
+      ...(usesSshTunnel ? { connectionDependency: 'ssh-tunnel' as const } : {}),
+      ...(sshTunnel
+        ? { tunnel: { sshTarget: sshTunnel.sshTarget, remotePort: sshTunnel.remotePort } }
+        : {})
     })
   } catch (error) {
     return {
@@ -75,6 +61,59 @@ export async function verifyAndAddRuntimeEnvironmentFromPairingCode(
           : 'Orca verified the host but could not save it. Check local settings storage and try again.'
     }
   }
+
+  // Why tunnel after save, with the real environment: the embedded endpoint is the relay's
+  // loopback, unreachable directly. ensureTunnel is keyed by environment id and reused by the
+  // dial paths, so this one tunnel serves both the probe below and every later connection.
+  let pairingForVerify: PairingOffer = parsed.value.pairing
+  if (sshTunnel) {
+    try {
+      const { localPort } = await runtimeEnvironmentSshTunnelManager.ensureTunnel(environment)
+      pairingForVerify = {
+        ...parsed.value.pairing,
+        endpoint: rewriteEndpointToLoopback(parsed.value.pairing.endpoint, localPort)
+      }
+    } catch (error) {
+      // Why rollback: a saved environment we cannot reach would be a dead entry the user has
+      // to remove by hand.
+      removeEnvironment(userDataPath, environment.id)
+      return {
+        ok: false,
+        kind: 'host-unreachable',
+        message: `Could not establish the SSH tunnel: ${error instanceof Error ? error.message : String(error)}`
+      }
+    }
+  }
+
+  let runtimeStatus: RuntimeStatus
+  try {
+    const response = await sendRemoteRuntimeRequest<RuntimeStatus>(
+      pairingForVerify,
+      'status.get',
+      undefined,
+      15_000
+    )
+    if (!response.ok) {
+      // Why rollback: the environment was saved before verification so the tunnel could key off
+      // it; any verification failure must not leave a dead entry the user has to remove by hand.
+      removeEnvironment(userDataPath, environment.id)
+      return {
+        ok: false,
+        kind: 'connection-interrupted',
+        message: response.error.message
+      }
+    }
+    const statusVerification = verifyRemotePairingRuntimeStatus(response.result)
+    if (!statusVerification.ok) {
+      removeEnvironment(userDataPath, environment.id)
+      return statusVerification
+    }
+    runtimeStatus = statusVerification.runtimeStatus
+  } catch (error) {
+    removeEnvironment(userDataPath, environment.id)
+    return classifyPairingVerificationError(error, parsed.value.displayEndpoint)
+  }
+
   return {
     ok: true,
     environment: redactRuntimeEnvironment(environment),

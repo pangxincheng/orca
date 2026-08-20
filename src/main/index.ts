@@ -19,6 +19,13 @@ import { applyAppIcon } from './app-icon'
 import { relaunchApp } from './app-relaunch'
 import { StatsCollector, initStatsPath } from './stats/collector'
 import { initSshHostKeyStoreFile } from './ssh/ssh-host-key-store'
+import {
+  DEFAULT_EXPOSE_SSH_REMOTE_PORT,
+  startSshExpose,
+  type StartedSshExpose
+} from './ssh/serve-ssh-expose'
+import { runtimeEnvironmentSshTunnelManager } from './ssh/runtime-environment-ssh-tunnel'
+import { guiSshExposeManager } from './ssh/gui-ssh-expose-manager'
 import { AgentSessionTransitionRecorder } from './stats/agent-session-transition-recorder'
 import { ClaudeUsageStore, initClaudeUsagePath } from './claude-usage/store'
 import { CodexUsageStore, initCodexUsagePath } from './codex-usage/store'
@@ -1893,6 +1900,10 @@ type ServeOptions = {
   mobilePairing: boolean
   recipeJson: boolean
   projectRoot: string | null
+  exposeSsh: string | null
+  exposeSshPort: number | null
+  exposeSshKey: string | null
+  exposeSshAcceptNew: boolean
 }
 
 function getServeOptions(argv = process.argv): ServeOptions {
@@ -1904,15 +1915,18 @@ function getServeOptions(argv = process.argv): ServeOptions {
     const value = argv[index + 1]
     return value && !value.startsWith('--') ? value : null
   }
-  const rawPort = valueAfter('--serve-port')
-  let wsPort: number | undefined
-  if (rawPort) {
-    const parsedPort = Number(rawPort)
-    if (!Number.isInteger(parsedPort) || parsedPort < 0 || parsedPort > 65535) {
-      throw new Error(`Invalid --serve-port value: ${rawPort}`)
+  const parsePortFlag = (flag: string): number | null => {
+    const raw = valueAfter(flag)
+    if (!raw) {
+      return null
     }
-    wsPort = parsedPort
+    const parsed = Number(raw)
+    if (!Number.isInteger(parsed) || parsed < 0 || parsed > 65535) {
+      throw new Error(`Invalid ${flag} value: ${raw}`)
+    }
+    return parsed
   }
+  const wsPort = parsePortFlag('--serve-port') ?? undefined
   return {
     json: argv.includes('--serve-json'),
     ...(wsPort !== undefined ? { wsPort } : {}),
@@ -1920,7 +1934,41 @@ function getServeOptions(argv = process.argv): ServeOptions {
     noPairing: argv.includes('--serve-no-pairing'),
     mobilePairing: argv.includes('--serve-mobile-pairing'),
     recipeJson: argv.includes('--serve-recipe-json'),
-    projectRoot: valueAfter('--serve-project-root')
+    projectRoot: valueAfter('--serve-project-root'),
+    exposeSsh: valueAfter('--serve-expose-ssh'),
+    exposeSshPort: parsePortFlag('--serve-expose-ssh-port'),
+    exposeSshKey: valueAfter('--serve-expose-ssh-key'),
+    exposeSshAcceptNew: argv.includes('--serve-expose-ssh-accept-new')
+  }
+}
+
+let serveSshExpose: StartedSshExpose | null = null
+
+/** Reverse-tunnels the bound ws port through the relay; its address becomes the pairing address. */
+async function startServeSshExpose(options: ServeOptions): Promise<void> {
+  if (!options.exposeSsh) {
+    return
+  }
+  const boundEndpoint = runtimeRpc?.getWebSocketEndpoint()
+  const localPort = boundEndpoint ? Number(new URL(boundEndpoint).port) : Number.NaN
+  if (!Number.isInteger(localPort) || localPort < 1) {
+    throw new Error('Cannot expose serve over SSH: the WebSocket endpoint is not bound')
+  }
+  try {
+    serveSshExpose = await startSshExpose({
+      target: options.exposeSsh,
+      remotePort: options.exposeSshPort ?? DEFAULT_EXPOSE_SSH_REMOTE_PORT,
+      localPort,
+      ...(options.exposeSshKey ? { identityFile: options.exposeSshKey } : {}),
+      hostKeyPolicy: options.exposeSshAcceptNew ? 'accept-new' : 'strict'
+    })
+  } catch (error) {
+    throw new Error(
+      `Failed to expose serve over SSH (${options.exposeSsh}): ${error instanceof Error ? error.message : String(error)}`
+    )
+  }
+  if (!options.pairingAddress) {
+    options.pairingAddress = serveSshExpose.advertisedAddress()
   }
 }
 
@@ -3216,6 +3264,9 @@ void app.whenReady().then(async () => {
     // Why: serve deletes worktrees too, and the history GC that normally drains delete tombstones is
     // armed from the main window — without this, a quit mid-removal leaks the tree until a desktop launch.
     scheduleAllPendingHistoryTreeRemovals()
+    // Why: expose needs the actual bound ws port, so it starts after runtimeRpc.start() and
+    // before readiness prints, letting pairing advertise the relay endpoint.
+    await startServeSshExpose(serveOptions)
     await printServeReady(serveOptions)
     return
   }
@@ -3305,6 +3356,13 @@ app.on('before-quit', () => {
   agentAwakeService = null
   // Why: defer PTY cleanup to will-quit so the renderer captures scrollback before PTY-exit events unmount TerminalPane (dropping its capture callbacks).
   rateLimits?.stop()
+  // Why: the expose tunnel holds an ssh2 client plus reconnect timers; drop it before teardown.
+  void serveSshExpose?.stop()
+  serveSshExpose = null
+  // Why: forward tunnels hold ssh2 clients plus reconnect timers per environment; same reason.
+  void runtimeEnvironmentSshTunnelManager.closeAll()
+  // Why: GUI-started exposes share that lifecycle; drop them before teardown too.
+  void guiSshExposeManager.stopAll()
 })
 
 // Why: will-quit fires twice — first pass preventDefaults and runs teardown; second pass exits.

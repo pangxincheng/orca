@@ -14,7 +14,8 @@ import {
   RuntimeEnvironmentStoreSchema,
   type KnownRuntimeEnvironment,
   type RuntimeEnvironmentSource,
-  type RuntimeEnvironmentStore
+  type RuntimeEnvironmentStore,
+  type RuntimeEnvironmentTunnel
 } from './runtime-environments'
 
 const ENVIRONMENTS_FILE = 'orca-environments.json'
@@ -48,6 +49,7 @@ export function addEnvironmentFromPairingCode(
     now?: number
     source?: RuntimeEnvironmentSource
     connectionDependency?: 'ssh-tunnel'
+    tunnel?: RuntimeEnvironmentTunnel
   }
 ): KnownRuntimeEnvironment {
   const offer = parsePairingCode(args.pairingCode)
@@ -73,6 +75,7 @@ export function addEnvironmentFromPairingCode(
     offer,
     runtimeId: null,
     ...(args.source ? { source: args.source } : {}),
+    ...(args.tunnel ? { tunnel: args.tunnel } : {}),
     ...getPairingConnectionDependency(args.connectionDependency, offer)
   })
   const next = {

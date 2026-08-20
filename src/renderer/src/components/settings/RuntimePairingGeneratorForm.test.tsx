@@ -28,8 +28,12 @@ function renderForm(
         runtimePairingUrl={generated?.runtimePairingUrl ?? null}
         copiedTarget={null}
         generatedAddress={generated?.address ?? null}
+        tunnelTarget=""
+        tunnelPort="5102"
         onIntentChange={vi.fn()}
         onSelectedAddressChange={vi.fn()}
+        onTunnelTargetChange={vi.fn()}
+        onTunnelPortChange={vi.fn()}
         onRefreshNetworkInterfaces={vi.fn()}
         onGenerate={vi.fn()}
         onCopy={vi.fn()}

@@ -12,13 +12,17 @@ const CLI_TO_SERVE_FLAG = new Map([
   ['--json', '--serve-json'],
   ['--no-pairing', '--serve-no-pairing'],
   ['--mobile-pairing', '--serve-mobile-pairing'],
-  ['--recipe-json', '--serve-recipe-json']
+  ['--recipe-json', '--serve-recipe-json'],
+  ['--expose-ssh-accept-new', '--serve-expose-ssh-accept-new']
 ])
 
 const CLI_TO_SERVE_VALUE_FLAG = new Map([
   ['--port', '--serve-port'],
   ['--pairing-address', '--serve-pairing-address'],
-  ['--project-root', '--serve-project-root']
+  ['--project-root', '--serve-project-root'],
+  ['--expose-ssh', '--serve-expose-ssh'],
+  ['--expose-ssh-port', '--serve-expose-ssh-port'],
+  ['--expose-ssh-key', '--serve-expose-ssh-key']
 ])
 
 /**

@@ -16,6 +16,7 @@ import type { OrcaRuntimeRpcServer } from '../runtime/runtime-rpc'
 import type { RelayBrokerStatus } from '../runtime/relay/relay-session-broker'
 import { encodeMobilePairingQr, type MobilePairingQrResult } from '../runtime/mobile-pairing-qr'
 import { getWindowsDefaultRouteInterfaceNames } from '../runtime/windows-default-route-interfaces'
+import { registerSshTunnelPairingHandler } from './mobile-ssh-tunnel-pairing'
 import {
   getWebSocketPort,
   inspectWindowsMobileFirewall,
@@ -201,6 +202,8 @@ export function registerMobileHandlers(
       }
     }
   )
+
+  registerSshTunnelPairingHandler(rpcServer)
 
   ipcMain.handle('mobile:listDevices', () => {
     const registry = rpcServer.getDeviceRegistry()

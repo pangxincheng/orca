@@ -6,7 +6,7 @@ export const SERVE_COMMAND_SPECS: CommandSpec[] = [
     path: ['serve'],
     summary: 'Start an Orca runtime server without opening a desktop window',
     usage:
-      'orca serve [--port <port>] [--pairing-address <host>] [--mobile-pairing] [--no-pairing] [--project-root <path>] [--recipe-json] [--json]',
+      'orca serve [--port <port>] [--pairing-address <host>] [--mobile-pairing] [--no-pairing] [--project-root <path>] [--recipe-json] [--json] [--expose-ssh <[user@]host[:port]>] [--expose-ssh-port <port>] [--expose-ssh-key <path>] [--expose-ssh-accept-new]',
     allowedFlags: [
       ...GLOBAL_FLAGS,
       'port',
@@ -14,11 +14,17 @@ export const SERVE_COMMAND_SPECS: CommandSpec[] = [
       'mobile-pairing',
       'no-pairing',
       'project-root',
-      'recipe-json'
+      'recipe-json',
+      'expose-ssh',
+      'expose-ssh-port',
+      'expose-ssh-key',
+      'expose-ssh-accept-new'
     ],
     notes: [
       'Runs in the foreground and prints the bound endpoint, advertised endpoint, and pairing status. Stop it with Ctrl+C.',
       '--pairing-address changes only the client-advertised address; use a reachable LAN, Tailscale, SSH-forward, or reverse-proxy endpoint.',
+      '--expose-ssh opens a reverse tunnel through the given relay host (like `ssh -N -R`), listening on the relay loopback port 5102 unless --expose-ssh-port says otherwise, and advertises that endpoint for pairing. An explicit --pairing-address wins over the tunnel address.',
+      '--expose-ssh verifies the relay host key against ~/.ssh/known_hosts; --expose-ssh-accept-new trusts a first-seen key (with a printed fingerprint warning). Authentication uses --expose-ssh-key, ~/.ssh default keys, or ssh-agent.',
       'Use --recipe-json with --project-root from VM recipes to print the recipe result JSON and leave the server running.',
       'Use --mobile-pairing to print a mobile-scoped pairing QR/link instead of the default runtime-environment pairing link.',
       'When the web client bundle is available, the server also prints a browser URL with the pairing data embedded.'
@@ -28,7 +34,9 @@ export const SERVE_COMMAND_SPECS: CommandSpec[] = [
       'orca serve --json',
       'orca serve --project-root /workspace/repo --pairing-address wss://sandbox.example.com --recipe-json',
       'orca serve --port 6768 --pairing-address 100.64.1.20',
-      'orca serve --pairing-address 100.64.1.20 --mobile-pairing'
+      'orca serve --pairing-address 100.64.1.20 --mobile-pairing',
+      'orca serve --expose-ssh deploy@vps.example.com --expose-ssh-port 5102',
+      'orca serve --expose-ssh vps.example.com --expose-ssh-key ~/.ssh/id_ed25519 --expose-ssh-accept-new'
     ]
   }
 ]

@@ -42,10 +42,17 @@ export function RuntimeHostAccessForm({
 }: RuntimeHostAccessFormProps): React.JSX.Element {
   const [allowLoopback, setAllowLoopback] = useState(false)
   const parsed = useMemo(() => parseHostAccessLink(accessLink), [accessLink])
+  // Why: a self-describing sshTunnel offer builds its own forward tunnel in main — the manual
+  // "I am using an SSH tunnel" override only applies to bare loopback links without one.
+  const sshTunnel =
+    parsed.ok && parsed.value.pairing.sshTunnel ? parsed.value.pairing.sshTunnel : null
   const tunnelOverrideEnabled =
-    allowLoopback && parsed.ok && parsed.value.endpointKind === 'loopback'
+    allowLoopback && parsed.ok && parsed.value.endpointKind === 'loopback' && sshTunnel === null
   const loopbackBlocked =
-    parsed.ok && parsed.value.endpointKind === 'loopback' && !tunnelOverrideEnabled
+    parsed.ok &&
+    parsed.value.endpointKind === 'loopback' &&
+    sshTunnel === null &&
+    !tunnelOverrideEnabled
   const inputError = accessLink.trim() !== '' && !parsed.ok
   const describedBy = failure
     ? 'runtime-server-verification-error'
@@ -171,6 +178,24 @@ export function RuntimeHostAccessForm({
         </div>
       ) : null}
 
+      {sshTunnel ? (
+        <div className="space-y-1 rounded-md border border-border/60 bg-background/60 px-3 py-2 text-xs">
+          <div className="font-medium">
+            {translate(
+              'auto.components.settings.RuntimeHostAccessForm.sshTunnelTitle',
+              'This link reaches the host through an SSH tunnel'
+            )}
+          </div>
+          <p className="text-muted-foreground">
+            {translate(
+              'auto.components.settings.RuntimeHostAccessForm.sshTunnelDescription',
+              'Orca will connect to {{target}} with your SSH keys and forward port {{port}} automatically — no manual tunnel needed.',
+              { target: sshTunnel.sshTarget, port: String(sshTunnel.remotePort) }
+            )}
+          </p>
+        </div>
+      ) : null}
+
       {loopbackBlocked && parsed.ok ? (
         <div
           id="runtime-server-loopback-error"
@@ -290,7 +315,7 @@ export function RuntimeHostAccessForm({
           {translate('auto.components.settings.RuntimeHostAccessForm.advanced', 'Advanced')}
           <ChevronDown className="size-3.5 transition-transform group-open:rotate-180" />
         </summary>
-        {parsed.ok && parsed.value.endpointKind === 'loopback' ? (
+        {parsed.ok && parsed.value.endpointKind === 'loopback' && sshTunnel === null ? (
           <label className="mt-3 flex items-start gap-2 rounded-md border border-border/60 p-3">
             <Checkbox
               checked={allowLoopback}

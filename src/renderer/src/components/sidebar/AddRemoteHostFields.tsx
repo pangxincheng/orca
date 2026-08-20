@@ -161,8 +161,15 @@ export function RemoteServerFields({
   onSubmit: () => void
 }) {
   const inputError = pairingCode.trim() !== '' && !parsedLink.ok
+  // Why: a self-describing sshTunnel offer builds its own forward tunnel in main — the manual
+  // loopback override only applies to bare loopback links without one.
+  const sshTunnel =
+    parsedLink.ok && parsedLink.value.pairing.sshTunnel ? parsedLink.value.pairing.sshTunnel : null
   const loopbackBlocked =
-    parsedLink.ok && parsedLink.value.endpointKind === 'loopback' && !allowLoopback
+    parsedLink.ok &&
+    parsedLink.value.endpointKind === 'loopback' &&
+    sshTunnel === null &&
+    !allowLoopback
   const pairingCodeDescriptionId = inputError
     ? 'add-server-pairing-code-error'
     : loopbackBlocked
@@ -233,7 +240,15 @@ export function RemoteServerFields({
             </Badge>
           </div>
           <div className="font-mono text-sm">{parsedLink.value.displayEndpoint}</div>
-          {parsedLink.value.endpointKind === 'loopback' ? (
+          {sshTunnel ? (
+            <p className="mt-2 text-xs text-muted-foreground">
+              {translate(
+                'auto.components.sidebar.AddRemoteHostDialog.sshTunnelAuto',
+                'Orca will reach this host through an SSH tunnel to {{target}} automatically — no manual tunnel needed.',
+                { target: sshTunnel.sshTarget }
+              )}
+            </p>
+          ) : parsedLink.value.endpointKind === 'loopback' ? (
             <label className="mt-2 flex items-start gap-2 text-xs">
               <Checkbox
                 checked={allowLoopback}

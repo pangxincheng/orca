@@ -20,6 +20,16 @@ export type PublicRuntimeAccessEndpoint = z.infer<typeof PublicRuntimeAccessEndp
 export const RuntimeEnvironmentSourceSchema = z.enum(['manual', 'ephemeral-vm'])
 export type RuntimeEnvironmentSource = z.infer<typeof RuntimeEnvironmentSourceSchema>
 
+// Why optional and additive: mixed-version clients ignore unknown fields, so a new
+// `tunnel` block never breaks an older peer reading the same store (remote-wire-compatibility).
+export const RuntimeEnvironmentTunnelSchema = z.object({
+  sshTarget: z.string().min(1),
+  identityFile: z.string().min(1).optional(),
+  remotePort: z.number().int().min(1).max(65535),
+  hostKeyPolicy: z.enum(['strict', 'accept-new']).optional()
+})
+export type RuntimeEnvironmentTunnel = z.infer<typeof RuntimeEnvironmentTunnelSchema>
+
 export const KnownRuntimeEnvironmentSchema = z.object({
   id: z.string().min(1),
   name: z.string().min(1),
@@ -31,6 +41,7 @@ export const KnownRuntimeEnvironmentSchema = z.object({
   runtimeId: z.string().min(1).nullable(),
   source: RuntimeEnvironmentSourceSchema.optional(),
   connectionDependency: z.literal('ssh-tunnel').optional(),
+  tunnel: RuntimeEnvironmentTunnelSchema.optional(),
   endpoints: z.array(RuntimeAccessEndpointSchema).min(1),
   preferredEndpointId: z.string().min(1)
 })
@@ -67,6 +78,7 @@ export function createEnvironmentFromPairingOffer(args: {
   runtimeId?: string | null
   source?: RuntimeEnvironmentSource
   connectionDependency?: 'ssh-tunnel'
+  tunnel?: RuntimeEnvironmentTunnel
 }): KnownRuntimeEnvironment {
   const endpointId = `ws-${args.id}`
   return KnownRuntimeEnvironmentSchema.parse({
@@ -80,6 +92,7 @@ export function createEnvironmentFromPairingOffer(args: {
     runtimeId: args.runtimeId ?? null,
     ...(args.source ? { source: args.source } : {}),
     ...(args.connectionDependency ? { connectionDependency: args.connectionDependency } : {}),
+    ...(args.tunnel ? { tunnel: args.tunnel } : {}),
     endpoints: [
       {
         id: endpointId,

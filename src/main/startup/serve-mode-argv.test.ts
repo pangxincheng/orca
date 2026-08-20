@@ -133,6 +133,31 @@ describe('serve-mode-argv', () => {
     ).toEqual(['/AppRun', '--serve', '--serve-port', '9090', '--serve-pairing-address', '0.0.0.0'])
   })
 
+  it('rewrites the expose-ssh flags', () => {
+    expect(
+      normalizeServeModeArgv([
+        '/AppRun',
+        'serve',
+        '--expose-ssh',
+        'deploy@vps.example.com:2222',
+        '--expose-ssh-port=5102',
+        '--expose-ssh-key',
+        '/home/u/.ssh/id_ed25519',
+        '--expose-ssh-accept-new'
+      ])
+    ).toEqual([
+      '/AppRun',
+      '--serve',
+      '--serve-expose-ssh',
+      'deploy@vps.example.com:2222',
+      '--serve-expose-ssh-port',
+      '5102',
+      '--serve-expose-ssh-key',
+      '/home/u/.ssh/id_ed25519',
+      '--serve-expose-ssh-accept-new'
+    ])
+  })
+
   it('translates serve flags in the mixed `--serve --port` form', () => {
     // Why: leaving these untranslated silently kept pairing enabled despite --no-pairing.
     expect(normalizeServeModeArgv(['orca', '--serve', '--port', '9090', '--no-pairing'])).toEqual([

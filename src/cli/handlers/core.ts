@@ -57,6 +57,21 @@ function getOptionalServePort(flags: Map<string, string | boolean>): string | nu
   return rawPort
 }
 
+function getOptionalServeExposeSshPort(flags: Map<string, string | boolean>): string | null {
+  if (!flags.has('expose-ssh-port')) {
+    return null
+  }
+  const rawPort = flags.get('expose-ssh-port')
+  if (typeof rawPort !== 'string' || rawPort.length === 0) {
+    throw new RuntimeClientError('invalid_argument', 'Missing value for --expose-ssh-port.')
+  }
+  const port = Number(rawPort)
+  if (!Number.isInteger(port) || port < 1 || port > 65535) {
+    throw new RuntimeClientError('invalid_argument', `Invalid --expose-ssh-port value: ${rawPort}`)
+  }
+  return rawPort
+}
+
 export const CORE_HANDLERS: Record<string, CommandHandler> = {
   'claude-teams': async ({ client, rawArgs }) => {
     if (process.platform === 'win32') {
@@ -119,6 +134,21 @@ export const CORE_HANDLERS: Record<string, CommandHandler> = {
       )
     }
     const port = getOptionalServePort(flags)
+    const exposeSsh =
+      typeof flags.get('expose-ssh') === 'string' ? (flags.get('expose-ssh') as string) : null
+    const exposeSshKey =
+      typeof flags.get('expose-ssh-key') === 'string'
+        ? (flags.get('expose-ssh-key') as string)
+        : null
+    if (
+      !exposeSsh &&
+      (exposeSshKey || flags.has('expose-ssh-port') || flags.get('expose-ssh-accept-new') === true)
+    ) {
+      throw new RuntimeClientError(
+        'invalid_argument',
+        '--expose-ssh-port, --expose-ssh-key, and --expose-ssh-accept-new require --expose-ssh.'
+      )
+    }
     const exitCode = await serveOrcaApp({
       json,
       port,
@@ -129,7 +159,11 @@ export const CORE_HANDLERS: Record<string, CommandHandler> = {
       noPairing: flags.get('no-pairing') === true,
       mobilePairing: flags.get('mobile-pairing') === true,
       recipeJson: flags.get('recipe-json') === true,
-      projectRoot
+      projectRoot,
+      exposeSsh,
+      exposeSshPort: exposeSsh ? getOptionalServeExposeSshPort(flags) : null,
+      exposeSshKey,
+      exposeSshAcceptNew: flags.get('expose-ssh-accept-new') === true
     })
     process.exitCode = exitCode
   },

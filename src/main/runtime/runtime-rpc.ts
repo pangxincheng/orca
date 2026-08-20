@@ -669,6 +669,9 @@ export class OrcaRuntimeRpcServer {
     // Why: STA-2370 — recorded on the grant so a "This computer only" client reconnecting cannot make the
     // next launch bind every interface. Defaults to network reach, which is what every other caller means.
     reach?: RuntimePairingReach
+    // Why: an SSH-tunneled share advertises the relay's loopback; the offer must carry how to reach it
+    // (the relay's SSH address + exposed port) so the client can build the forward tunnel. No credentials.
+    sshTunnel?: { sshTarget: string; remotePort: number }
   }):
     | PairingOfferUnavailable
     | {
@@ -719,7 +722,8 @@ export class OrcaRuntimeRpcServer {
       deviceToken: device.token,
       publicKeyB64,
       pairedDeviceId: device.deviceId,
-      scope
+      scope,
+      ...(args.sshTunnel ? { sshTunnel: args.sshTunnel } : {})
     })
     return {
       available: true,

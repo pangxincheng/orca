@@ -22,6 +22,7 @@ export const BOOLEAN_FLAGS = new Set([
   'current',
   'dry-run',
   'enter',
+  'expose-ssh-accept-new',
   'focus',
   'force',
   'full',

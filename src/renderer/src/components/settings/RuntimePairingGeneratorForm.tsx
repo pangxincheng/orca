@@ -6,7 +6,12 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '../ui/tooltip'
 import { AddressPicker, type AddressOption } from '../network/AddressPicker'
 import { parseServerShareAddress } from '../../../../shared/network/server-share-address'
 import { GeneratedUrlRow, UnavailableUrlRow } from './RuntimePairingGeneratedUrlRows'
-import type { RuntimePairingIntent } from './runtime-pairing-link-state'
+import { RuntimePairingTunnelFields } from './RuntimePairingTunnelFields'
+import {
+  RUNTIME_PAIRING_DEFAULT_TUNNEL_PORT,
+  parseTunnelRemotePort,
+  type RuntimePairingIntent
+} from './runtime-pairing-link-state'
 import { translate } from '@/i18n/i18n'
 
 export type { RuntimePairingIntent } from './runtime-pairing-link-state'
@@ -22,8 +27,12 @@ type RuntimePairingGeneratorFormProps = {
   runtimePairingUrl: string | null
   copiedTarget: 'web' | 'pairing' | null
   generatedAddress: string | null
+  tunnelTarget: string
+  tunnelPort: string
   onIntentChange: (intent: RuntimePairingIntent) => void
   onSelectedAddressChange: (address: string) => void
+  onTunnelTargetChange: (value: string) => void
+  onTunnelPortChange: (value: string) => void
   onRefreshNetworkInterfaces: () => void
   onGenerate: () => void
   onCopy: (target: 'web' | 'pairing', value: string) => void
@@ -40,8 +49,12 @@ export function RuntimePairingGeneratorForm({
   runtimePairingUrl,
   copiedTarget,
   generatedAddress,
+  tunnelTarget,
+  tunnelPort,
   onIntentChange,
   onSelectedAddressChange,
+  onTunnelTargetChange,
+  onTunnelPortChange,
   onRefreshNetworkInterfaces,
   onGenerate,
   onCopy
@@ -50,12 +63,20 @@ export function RuntimePairingGeneratorForm({
     value: networkInterface.address,
     label: `${networkInterface.name} (${networkInterface.address})`
   }))
-  const generatedIsCurrent = generatedAddress === selectedAddress
+  const generatedIsCurrent =
+    intent === 'tunnel'
+      ? generatedAddress ===
+        `${tunnelTarget.trim()}:${parseTunnelRemotePort(tunnelPort) ?? RUNTIME_PAIRING_DEFAULT_TUNNEL_PORT}`
+      : generatedAddress === selectedAddress
   const staleGeneratedLink = generatedAddress !== null && !generatedIsCurrent
   const customAddressResult =
     intent === 'custom' ? parseServerShareAddress(selectedAddress) : { ok: true as const }
   const customAddressInvalid = selectedAddress !== '' && !customAddressResult.ok
-  const canGenerate = selectedAddress !== '' && (intent !== 'custom' || customAddressResult.ok)
+  const tunnelPortInvalid = intent === 'tunnel' && parseTunnelRemotePort(tunnelPort) === null
+  const canGenerate =
+    intent === 'tunnel'
+      ? tunnelTarget.trim() !== '' && !tunnelPortInvalid
+      : selectedAddress !== '' && (intent !== 'custom' || customAddressResult.ok)
 
   return (
     <>
@@ -67,7 +88,7 @@ export function RuntimePairingGeneratorForm({
               'Where will this link be opened?'
             )}
           </legend>
-          <div className="grid gap-2 sm:grid-cols-3">
+          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
             {(
               [
                 [
@@ -101,6 +122,17 @@ export function RuntimePairingGeneratorForm({
                   translate(
                     'auto.components.settings.RuntimePairingUrlGenerator.customAddressHelp',
                     'SSH tunnel, reverse proxy, or custom hostname'
+                  )
+                ],
+                [
+                  'tunnel',
+                  translate(
+                    'auto.components.settings.RuntimePairingUrlGenerator.sshTunnel',
+                    'Via SSH tunnel'
+                  ),
+                  translate(
+                    'auto.components.settings.RuntimePairingUrlGenerator.sshTunnelHelp',
+                    'Expose through a VPS or relay host over SSH'
                   )
                 ]
               ] as const
@@ -152,6 +184,14 @@ export function RuntimePairingGeneratorForm({
             </p>
             <div className="mt-2 font-mono">{loopbackAddress}</div>
           </div>
+        ) : intent === 'tunnel' ? (
+          <RuntimePairingTunnelFields
+            tunnelTarget={tunnelTarget}
+            tunnelPort={tunnelPort}
+            tunnelPortInvalid={tunnelPortInvalid}
+            onTunnelTargetChange={onTunnelTargetChange}
+            onTunnelPortChange={onTunnelPortChange}
+          />
         ) : intent === 'custom' ? (
           <div className="space-y-1">
             <Label htmlFor="runtime-pairing-custom-address">
